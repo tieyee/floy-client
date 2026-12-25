@@ -36,3 +36,10 @@ Supabase > Storage has two buckets. Each client gets a folder named like the end
 - **private**: pictures of finished videos on Home. Only that client can see them.
 
 `supabase/sample-home.sql` fills a test client's Home with made-up videos. It deletes that client's videos first, so never run it on a real client.
+
+## Send a script
+The page's details sit in the client's own folder (`Floy/client-site/idea-<no>.json`), never here: this repo is public.
+1. Approve the script in Floy, with Google Drive connected.
+2. `node tools/send-script.mjs <page.json> [email]` writes the .sql beside it. The email is only for a new client.
+3. Paste it into the SQL Editor, Run. The first time, run `supabase/setup.sql` again before it.
+When the clips are in, change the video's `stage` to `editing` in Table Editor > topics.

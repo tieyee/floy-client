@@ -1,0 +1,35 @@
+/* The script page. Phone: how to film it, the big words, one button. Computer: big words left, picture and code right. */
+#app .bar { display: flex; align-items: center; justify-content: space-between; gap: 16px; min-height: 44px; }
+.back { display: flex; align-items: center; gap: 4px; min-height: 44px; font-weight: 500; }
+.script { display: flex; flex-direction: column-reverse; gap: 28px; justify-content: flex-end; }
+.say { display: flex; flex-direction: column; gap: 18px; }
+.say p { font-size: 28px; font-weight: 500; line-height: 1.22; letter-spacing: -0.02em; text-wrap: pretty; overflow-wrap: anywhere; }
+.say p:first-child { font-weight: 600; }
+.say .note { margin-top: 6px; border-top: 1px solid var(--line); padding-top: 20px; font-size: 18px; font-weight: 400; line-height: 1.4; letter-spacing: 0; }
+.how { display: flex; gap: 16px; align-items: center; }
+.how img { width: 92px; height: 132px; border-radius: 12px; object-fit: cover; object-position: center 30%; flex: none; background: var(--panel); }
+.how div { display: flex; flex-direction: column; gap: 4px; font-size: 16px; line-height: 1.35; min-width: 0; }
+.how .way { font-size: 19px; font-weight: 600; line-height: 1.25; }
+.scan { display: none; }
+@media (max-width: 899px) {
+  #app.filming header, #app.filming .tabs { display: none; }
+  #app.filming #main { padding: calc(env(safe-area-inset-top, 0px) + 12px) 24px calc(env(safe-area-inset-bottom, 0px) + 24px); gap: 16px; }
+  .film .go { margin-top: auto; position: sticky; bottom: calc(env(safe-area-inset-bottom, 0px) + 24px); box-shadow: 0 0 0 12px var(--bg); }
+}
+@media (min-width: 900px) {
+  #main.film { gap: 16px; padding-top: 20px; }
+  .script { flex-direction: row; justify-content: space-between; gap: 80px; padding-top: 16px; }
+  .say { flex: 1; min-width: 0; gap: 28px; }
+  .say p { font-size: 44px; line-height: 1.18; letter-spacing: -0.03em; }
+  .script aside { width: 360px; flex: none; display: flex; flex-direction: column; gap: 28px; }
+  .how { gap: 20px; }
+  .how img { width: 132px; height: 190px; }
+  .how div { gap: 6px; font-size: 17px; }
+  .how .way { font-size: 21px; }
+  .scan { display: flex; flex-direction: column; gap: 16px; padding: 28px; border-radius: 12px; background: var(--panel); font-size: 17px; }
+  #app .scan h2 { font-size: 22px; font-weight: 600; color: var(--ink); }
+  .code { align-self: flex-start; padding: 14px; border-radius: 12px; background: #fff; }
+  .code svg { width: 232px; height: 232px; display: block; }
+  .film .go { display: none; }
+}
+@media (hover: hover) and (max-width: 899px) { .film .go:hover { filter: none; } }   /* its white surround would turn grey */

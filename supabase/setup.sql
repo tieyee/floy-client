@@ -55,6 +55,8 @@ create table if not exists public.topics (
   created_at timestamptz not null default now(),
   foreign key (batch_id, client_id) references public.batches (id, client_id) on delete cascade   -- a video can't sit in another client's batch
 );
+-- What the script page shows: { lines: [..], link, picture, length, how, height, note }. Filled by tools/send-script.mjs.
+alter table public.topics add column if not exists script jsonb check (script is null or jsonb_typeof(script) = 'object');
 create index if not exists topics_client on public.topics (client_id, stage);
 
 create or replace function public.stamp_stage() returns trigger language plpgsql set search_path = ''

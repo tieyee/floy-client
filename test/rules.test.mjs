@@ -57,3 +57,9 @@ test("the sample fills one client and leaves the others alone", async () => {
   const sql = read("sample-home.sql").replace("'taiyi'", "'ann'"); await db.exec(sql); await db.exec(sql);
   assert.deepEqual((await db.query("select c.slug, count(*)::int n from topics t join clients c on c.id = t.client_id group by 1 order by 1")).rows, [{ slug: "ann", n: 6 }, { slug: "ben", n: 1 }]);
 });
+test("a script is only its own client's, and has to be a set of fields", async () => {
+  await db.exec(`update topics set script='{"lines":["secret"]}'`);
+  assert.equal((await as("authenticated", A, "select script from topics where script is not null")).length, 6); assert.equal((await as("authenticated", C, "select script from topics")).length, 0);
+  await assert.rejects(as("anon", "", "select script from topics"), /permission denied/); await assert.rejects(as("authenticated", A, "update topics set script=null"), /permission denied/);
+  await assert.rejects(db.exec("update topics set script='[]'"), /check constraint/);
+});

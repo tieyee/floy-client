@@ -1,5 +1,5 @@
 // The sign-in, walked in a real browser against the stand-in.
-import { test, before, after } from "node:test"; import assert from "node:assert/strict"; import fs from "node:fs"; import puppeteer from "puppeteer-core"; import { serve } from "./serve.mjs";
+import { test, before, after } from "node:test"; import assert from "node:assert/strict"; import fs from "node:fs"; import puppeteer from "puppeteer-core"; import { serve } from "./serve.mjs"; import { read } from "../site/film.js";
 const EDGE = ["C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe", "C:/Program Files/Microsoft/Edge/Application/msedge.exe"].find(fs.existsSync);
 let s, browser; before(async () => { s = await serve(); browser = await puppeteer.launch({ executablePath: EDGE, headless: true }); }); after(async () => { await browser?.close(); s.close(); });
 const fresh = async (path, size = [390, 844]) => { s.state.fail = ""; s.state.topics = null; const ctx = await browser.createBrowserContext(), p = await ctx.newPage(); p.errors = []; p.on("pageerror", (e) => p.errors.push(e.message)); p.on("console", (m) => /Content Security/.test(m.text()) && p.errors.push(m.text())); await p.setViewport({ width: size[0], height: size[1] }); await p.goto(s.base + path); await p.waitForSelector("h1"); return p; };
@@ -30,3 +30,19 @@ test("Home: a page that fails to load says so, and Try again works", async () =>
 test("Home: a link opened on an inner page stays there, and signing out clears the screen", async () => { const p = await into(); await p.goto(s.base + "/?c=demo#/look"); await p.reload(); await home(p, "Your look"); await p.goto(s.base + "/?c=demo#/"); await home(p, "Film by"); await tap(p, "Sign out"); await p.waitForSelector("#email"); assert.equal(await p.$eval("#app", (e) => e.innerText.trim()), ""); assert.ok(await p.$eval("#theme", (e) => e.getBoundingClientRect().width > 0)); });
 test("Home fits every screen", async () => { for (const size of [[320, 568], [390, 844], [900, 700], [1280, 800], [1707, 900]]) { const p = await into(size); assert.ok(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth), size + " spills"); assert.ok(await p.$eval(".go", (e) => { const b = e.getBoundingClientRect(), t = document.querySelector(".tabs").getBoundingClientRect(); return b.top >= 0 && b.bottom <= (t.height ? t.top : 1e9); }), size + " main button hidden"); await p.close(); } });
 test("the covers move, on the phone and the computer", async () => { for (const [size, sel] of [[[390, 844], ".strip"], [[1280, 800], ".lane"]]) { const p = await fresh("/?c=demo", size); const at = () => p.$eval(sel, (e) => getComputedStyle(e).transform); const a = await at(); await new Promise((r) => setTimeout(r, 300)); assert.notEqual(await at(), a); } });
+
+const S = { lines: ["Read your laptop.", "Lift your kopi and drink."], length: "About 10 seconds", how: "Sitting, phone propped up", height: "Phone at eye level", note: "No talking in this one.", link: "https://tieyee.github.io/floy-film/film.html#1." + "a".repeat(420) };
+test("only our own camera page is ever opened", () => { assert.equal(read({ ...S, link: "https://evil.example/#1.x" }), null); assert.equal(read({ ...S, link: "javascript:alert(1)" }), null); assert.equal(read({ ...S, lines: [] }), null); assert.equal(read(null), null); assert.equal(read({ ...S, picture: "https://x.example/a.jpg" }).picture, ""); assert.equal(read(S).lines.length, 2); });
+test("Script: words, how to film, and the camera; a code instead on a computer", async () => {
+  for (const [size, phone] of [[[320, 568], true], [[390, 844], true], [[900, 700], false], [[1280, 800], false]]) {
+    s.state.script = S; const p = await into(size); await p.click('a[href="#/film/t5"]'); await home(p, "Lift your kopi"); assert.equal(await p.evaluate(() => document.title), "One question I ask every client, Demo Client");
+    const seen = (q) => p.$eval(q, (e) => { const b = e.getBoundingClientRect(); return b.width > 0 && b.top >= 0 && b.bottom <= innerHeight; }).catch(() => false);
+    assert.equal(await seen("a.go"), phone, size + " button"); assert.equal(await p.$eval(".code", (e) => e.getBoundingClientRect().width > 0), !phone); assert.equal(await p.$eval("a.go", (e) => e.href), S.link);
+    assert.ok(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth), size + " spills"); assert.deepEqual(p.errors, []);
+    await p.click(".back"); await home(p, "Film by"); assert.equal(await p.$eval("#app", (e) => e.classList.contains("filming")), false); await p.close();
+  }
+});
+test("Script: not ready, and failing to load, both say so", async () => {
+  s.state.script = null; const p = await into(); await p.click('a[href="#/film/t5"]'); await home(p, "still getting this script ready"); await p.click(".backlink"); await home(p, "Film by");
+  s.state.fail = "noscript"; await p.click('a[href="#/film/t5"]'); await home(p, "The script didn't load"); s.state.fail = ""; s.state.script = S; await tap(p, "Try again"); await home(p, "Lift your kopi");
+});

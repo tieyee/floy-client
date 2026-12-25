@@ -5,7 +5,7 @@ const SITE = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "site
 const TYPES = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".svg": "image/svg+xml", ".woff2": "font/woff2" };
 const PICS = Array.from({ length: 6 }, (_, i) => `/pic/${i}.svg`);
 export function serve(port = 0, pics = {}) {
-  const calls = []; const state = { fail: "", used: new Set(), topics: null };
+  const calls = []; const state = { fail: "", used: new Set(), topics: null, script: null };
   const day = (n) => { const d = new Date(Date.now() + n * 864e5); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; };
   const T = (id, title, stage, position, ago = 0, still = null) => ({ id, batch_id: "b1", title, stage, position, stage_at: new Date(Date.now() - ago * 864e5).toISOString(), still });
   const sample = [T("t1", "Building isn't the hard part", "check", 1, 0, "demo/0.jpg"), T("t2", "Why editing took longer than building", "check", 2, 1, "demo/1.jpg"), T("t3", "What I would tell myself a year ago", "voice", 3), T("t4", "The tool I stopped using", "voice", 4), T("t5", "One question I ask every client", "film", 5), T("t6", "My whole setup in 30 seconds", "editing", 6)];
@@ -28,6 +28,7 @@ export function serve(port = 0, pics = {}) {
       if (u.pathname === "/auth/v1/logout") { r.writeHead(204); return r.end(); }
       if (u.pathname === "/rest/v1/rpc/client_card") { const c = cards[sent.wanted]; return json(200, c ? { name: c.name, accent: c.accent, pictures: c.pictures } : null); }
       if (u.pathname === "/rest/v1/clients") return state.fail === "norow" ? json(200, []) : json(200, [cards.demo]);
+      if (u.pathname === "/rest/v1/topics" && u.searchParams.get("select") === "script") return state.fail === "noscript" ? json(500, { message: "x" }) : json(200, { script: state.script });
       if (u.pathname === "/rest/v1/topics") return state.fail === "norows" ? json(500, { message: "x" }) : json(200, state.topics || sample);
       if (u.pathname === "/rest/v1/batches") return json(200, [{ id: "b1", film_by: day(14) }]);
       if (u.pathname === "/storage/v1/object/sign/private") return json(200, sent.paths.map((p) => ({ path: p, error: null, signedURL: `/object/sign/private/${p}?token=t` })));
