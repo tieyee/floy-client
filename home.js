@@ -1,5 +1,6 @@
 // Home and the pages behind it, once someone is signed in. Home answers one question: what is mine to do next?
 import { $, el, button, arrow } from "./ui.js";
+import { read, scriptPage } from "./film.js";
 const ICONS = {   // Phosphor
   home: "M219.31,108.68l-80-80a16,16,0,0,0-22.62,0l-80,80A15.87,15.87,0,0,0,32,120v96a8,8,0,0,0,8,8h64a8,8,0,0,0,8-8V160h32v56a8,8,0,0,0,8,8h64a8,8,0,0,0,8-8V120A15.87,15.87,0,0,0,219.31,108.68ZM208,208H160V152a8,8,0,0,0-8-8H104a8,8,0,0,0-8,8v56H48V120l80-80,80,80Z",
   brand: "M200,112a8,8,0,0,1-8,8H152a8,8,0,0,1,0-16h40A8,8,0,0,1,200,112Zm-8,24H152a8,8,0,0,0,0,16h40a8,8,0,0,0,0-16Zm40-80V200a16,16,0,0,1-16,16H40a16,16,0,0,1-16-16V56A16,16,0,0,1,40,40H216A16,16,0,0,1,232,56ZM216,200V56H40V200H216Zm-80.26-34a8,8,0,1,1-15.5,4c-2.63-10.26-13.06-18-24.25-18s-21.61,7.74-24.25,18a8,8,0,1,1-15.5-4,39.84,39.84,0,0,1,17.19-23.34,32,32,0,1,1,45.12,0A39.76,39.76,0,0,1,135.75,166ZM96,136a16,16,0,1,0-16-16A16,16,0,0,0,96,136Z",
@@ -78,21 +79,35 @@ export function startHome({ db, client, themeButton, signOut }) {
     main.replaceChildren(link("#/", "backlink", arrow("back"), "Home"), title(words, under));
   }
 
-  function trouble(e) {
+  // The script is asked for each time, so they always film the newest one.
+  async function film(t, mine) {
+    main.className = "home"; main.replaceChildren(skeleton());
+    let got; try { got = await db.from("topics").select("script").eq("id", t.id).single(); } catch (e) { got = { error: e }; }
+    if (mine !== turn) return false;
+    if (got.error) { trouble(got.error, "The script didn't load"); return true; }
+    const s = read(got.data.script);
+    if (!s) { later(t.title, "Taiyi is still getting this script ready. Check back soon."); return true; }
+    main.className = "film"; app.classList.add("filming"); main.replaceChildren(...scriptPage(t.title, s));
+    return true;
+  }
+
+  function trouble(e, words = "Your page didn't load") {
     console.error("home:", e.code || e.name, e.message);
     main.className = "later";
-    main.replaceChildren(title("Your page didn't load", "Check your internet, then try again."), button("Try again", "main go", () => { data = null; route(); }), button("Sign out", "quiet", signOut));
+    main.replaceChildren(title(words, "Check your internet, then try again."), button("Try again", "main go", () => { data = null; route(); }), button("Sign out", "quiet", signOut));
   }
 
   async function route(moved) {
     const mine = ++turn, [, page = "", id = ""] = location.hash.split("/");
     const on = page === "brand" || page === "look" ? `#/${page}` : "#/";
     for (const a of app.querySelectorAll("nav a")) if (a.getAttribute("href") === on) a.setAttribute("aria-current", "page"); else a.removeAttribute("aria-current");
+    app.classList.remove("filming");
     if (!data) { main.className = "home"; main.replaceChildren(skeleton()); try { await load(); } catch (e) { return mine === turn && trouble(e); } if (mine !== turn) return; }
     const t = id && data.topics.find((x) => x.id === id);
     if (page === "brand") later("Your brand", "This page is not ready yet.");
     else if (page === "look") later("Your look", "This page is not ready yet.");
-    else if (page && t) later(t.title, { check: "Checking videos here is not ready yet.", voice: "Recording here is not ready yet.", film: "The script page is not ready yet." }[page] || "This page is not ready yet.");
+    else if (page === "film" && t) { if (!(await film(t, mine))) return; }
+    else if (page && t) later(t.title, { check: "Checking videos here is not ready yet.", voice: "Recording here is not ready yet." }[page] || "This page is not ready yet.");
     else home();
     document.title = `${$("h1", main).textContent}, ${client.name}`;
     if (moved) { scrollTo(0, 0); $("h1", main).focus({ preventScroll: true }); }
