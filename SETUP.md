@@ -29,3 +29,10 @@ Put the two values in `site/config.js`, put the site online (ask first: the code
 - A free project that nobody uses for about a week is paused until you press Restore. Fine for testing; with real clients, open it weekly or pay for the plan.
 - `pictures` shows to anyone with the link, so only stills of videos already posted go there.
 - Try every screen with no account: `node test/serve.mjs`, then http://localhost:3190/?c=demo and demo@example.com.
+
+## Pictures
+Supabase > Storage has two buckets. Each client gets a folder named like the end of their link.
+- **stills**: the moving covers on the sign-in page. Anyone can see these, so only videos already posted. Clean frames without captions look best; three or more make them move.
+- **private**: pictures of finished videos on Home. Only that client can see them.
+
+`supabase/sample-home.sql` fills a test client's Home with made-up videos. It deletes that client's videos first, so never run it on a real client.

@@ -5,14 +5,17 @@ const SITE = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "site
 const TYPES = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".svg": "image/svg+xml", ".woff2": "font/woff2" };
 const PICS = Array.from({ length: 6 }, (_, i) => `/pic/${i}.svg`);
 export function serve(port = 0, pics = {}) {
-  const calls = []; const state = { fail: "", used: new Set() };
-  const cards = { demo: { slug: "demo", name: "Demo Client", accent: "#D0572B", pictures: pics.demo || PICS }, fresh: { slug: "fresh", name: "Fresh Client", accent: "#FFD400", pictures: [] } };
+  const calls = []; const state = { fail: "", used: new Set(), topics: null };
+  const day = (n) => { const d = new Date(Date.now() + n * 864e5); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; };
+  const T = (id, title, stage, position, ago = 0, still = null) => ({ id, batch_id: "b1", title, stage, position, stage_at: new Date(Date.now() - ago * 864e5).toISOString(), still });
+  const sample = [T("t1", "Building isn't the hard part", "check", 1, 0, "demo/0.jpg"), T("t2", "Why editing took longer than building", "check", 2, 1, "demo/1.jpg"), T("t3", "What I would tell myself a year ago", "voice", 3), T("t4", "The tool I stopped using", "voice", 4), T("t5", "One question I ask every client", "film", 5), T("t6", "My whole setup in 30 seconds", "editing", 6)];
+  const cards = { demo: { id: "c1", slug: "demo", name: "Demo Client", accent: "#D0572B", pictures: pics.demo || PICS }, fresh: { id: "c2", slug: "fresh", name: "Fresh Client", accent: "#FFD400", pictures: [] } };
   const jwt = () => ["e30", Buffer.from(JSON.stringify({ sub: "u1", exp: Math.floor(Date.now() / 1000) + 3600, role: "authenticated" })).toString("base64url"), "x"].join(".");
   const session = () => ({ access_token: jwt(), token_type: "bearer", expires_in: 3600, expires_at: Math.floor(Date.now() / 1000) + 3600, refresh_token: "r", user: { id: "u1", email: "demo@example.com", aud: "authenticated", app_metadata: {}, user_metadata: {}, created_at: "2026-01-01T00:00:00Z" } });
   const server = http.createServer(async (q, r) => {
     const u = new URL(q.url, "http://x"); let body = ""; for await (const c of q) body += c;
     const json = (code, o) => { r.writeHead(code, { "content-type": "application/json", "x-supabase-api-version": "2024-01-01" }); r.end(JSON.stringify(o)); };
-    if (/^\/(auth|rest)\//.test(u.pathname)) {
+    if (/^\/(auth|rest|storage)\//.test(u.pathname)) {
       const sent = body ? JSON.parse(body) : {}; calls.push({ path: u.pathname, query: u.search, sent, auth: q.headers.authorization });
       if (state.fail === "down" && u.pathname !== "/rest/v1/rpc/client_card") return q.socket.destroy();
       if (u.pathname === "/auth/v1/otp") {
@@ -25,6 +28,11 @@ export function serve(port = 0, pics = {}) {
       if (u.pathname === "/auth/v1/logout") { r.writeHead(204); return r.end(); }
       if (u.pathname === "/rest/v1/rpc/client_card") { const c = cards[sent.wanted]; return json(200, c ? { name: c.name, accent: c.accent, pictures: c.pictures } : null); }
       if (u.pathname === "/rest/v1/clients") return state.fail === "norow" ? json(200, []) : json(200, [cards.demo]);
+      if (u.pathname === "/rest/v1/topics") return state.fail === "norows" ? json(500, { message: "x" }) : json(200, state.topics || sample);
+      if (u.pathname === "/rest/v1/batches") return json(200, [{ id: "b1", film_by: day(14) }]);
+      if (u.pathname === "/storage/v1/object/sign/private") return json(200, sent.paths.map((p) => ({ path: p, error: null, signedURL: `/object/sign/private/${p}?token=t` })));
+      const got = /^\/storage\/v1\/object\/sign\/private\/demo\/(\d)\.jpg$/.exec(u.pathname);
+      if (got) { const f = (pics.demo || PICS)[got[1]]; r.writeHead(302, { location: f }); return r.end(); }
       return json(404, {});
     }
     const pic = /^\/pic\/(\d)\.svg$/.exec(u.pathname);
@@ -35,6 +43,6 @@ export function serve(port = 0, pics = {}) {
     if (!file.startsWith(SITE) || !fs.existsSync(file)) { r.writeHead(404); return r.end(); }
     r.writeHead(200, { "content-type": TYPES[path.extname(file)] || "application/octet-stream" }); r.end(fs.readFileSync(file));
   });
-  return new Promise((ok) => server.listen(port, "127.0.0.1", () => ok({ base: `http://localhost:${server.address().port}`, calls, state, close: () => { server.closeAllConnections(); server.close(); } })));
+  return new Promise((ok) => server.listen(port, "127.0.0.1", () => ok({ base: `http://localhost:${server.address().port}`, calls, state, T, close: () => { server.closeAllConnections(); server.close(); } })));
 }
 if (process.argv[1] === fileURLToPath(import.meta.url)) console.log((await serve(3190)).base + "/?c=demo");

@@ -1,8 +1,7 @@
 // The client website's front door. A client opens their own link (?c=their-name), types their email, and gets a link that
 // signs them in. No password. Nothing here decides who may see what: the rules in supabase/setup.sql do.
-const $ = (s, el = document) => el.querySelector(s);
-const el = (tag, props = {}, ...kids) => { const n = Object.assign(document.createElement(tag), props); n.append(...kids.filter((k) => k != null)); return n; };
-const store = { get: (k) => { try { return localStorage.getItem(k); } catch { return null; } }, set: (k, v) => { try { localStorage.setItem(k, v); } catch { /* private window */ } } };
+import { $, el, button, store } from "./ui.js";
+import { startHome } from "./home.js";
 
 const here = new URL(location.href), hash = new URLSearchParams(here.hash.slice(1));
 const asked = here.searchParams.get("c");
@@ -15,7 +14,7 @@ const WAIT = 60;   // seconds Supabase makes a person wait between two links
 const tidy = () => history.replaceState(null, "", slug ? `?c=${slug}` : location.pathname);
 
 const { url, key } = window.FLOY || {};
-let db = null, card = null, email = store.get("floy-email") || "", sentAt = 0, clock = 0;
+let db = null, card = null, closeHome = null, email = store.get("floy-email") || "", sentAt = 0, clock = 0;
 
 // ---- colours ----
 const lum = (hex) => { const [r, g, b] = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255).map((v) => (v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4)); return 0.2126 * r + 0.7152 * g + 0.0722 * b; };
@@ -28,13 +27,15 @@ export const readable = (hex) => {   // the client's own colour, darkened until 
 function paint() {
   const root = document.documentElement, dark = root.dataset.theme === "dark", brand = readable(card?.accent);
   if (brand) { root.style.setProperty("--brand", brand); root.classList.add("branded"); }
-  $("#theme").setAttribute("aria-label", dark ? "Switch to light" : "Switch to dark");
+  themeButton.setAttribute("aria-label", dark ? "Switch to light" : "Switch to dark");
   $('meta[name="theme-color"]').content = dark ? "#151514" : "#ffffff";
 }
-$("#theme").onclick = () => { const next = document.documentElement.dataset.theme === "dark" ? "light" : "dark"; document.documentElement.dataset.theme = next; store.set("floy-theme", next); paint(); };
+const themeButton = $("#theme");
+themeButton.onclick = () => { const next = document.documentElement.dataset.theme === "dark" ? "light" : "dark"; document.documentElement.dataset.theme = next; store.set("floy-theme", next); paint(); };
 
 // ---- pictures: their posted videos, or blank frames that fill up ----
-const pictures = () => (card?.pictures || []).filter((u) => typeof u === "string" && /^(https:\/\/|\/)/.test(u));
+const pictures = () => (card?.pictures || []).filter((u) => typeof u === "string").map((u) => (u.startsWith("stills/") ? `${url}/storage/v1/object/public/${u.split("/").map(encodeURIComponent).join("/")}` : u)).filter((u) => /^(https:\/\/|\/|http:\/\/localhost)/.test(u));
+const MOVES = 3;   // fewer than this and a moving row only repeats itself
 const frame = (src, words) => {
   if (!src) return el("div", { className: "shot", textContent: words || "" });
   const img = el("img", { className: "shot", src, alt: "", decoding: "async" });
@@ -42,24 +43,31 @@ const frame = (src, words) => {
   return img;
 };
 const fill = (n, first) => { const p = pictures(); return Array.from({ length: Math.max(n, p.length) }, (_, i) => frame(p[i], !p.length && i === first ? "Your first video goes here" : "")); };
-const row = () => { if (!card) return null; const r = el("div", { className: "row" }, ...fill(4, 1).slice(0, 4)); r.setAttribute("aria-hidden", "true"); return r; };
+// phone: the row drifts sideways. The second half is a copy of the first, so the loop has no seam.
+const row = () => {
+  if (!card) return null;
+  const all = pictures(), r = el("div", { className: "row" }); r.setAttribute("aria-hidden", "true");
+  if (all.length < MOVES) { r.append(el("div", { className: "strip still" }, ...fill(4, 1).slice(0, 4))); return r; }
+  const mine = [...all]; while (mine.length < 4) mine.push(...all);
+  const s = el("div", { className: "strip moves" }, ...[...mine, ...mine].map((p, i) => { const f = frame(p); f.dataset.step = (i % mine.length) % 4; return f; }));
+  s.style.setProperty("--time", `${mine.length * 9}s`); r.append(s); return r;
+};
 function wall() {
   const w = $("#wall"); w.replaceChildren();
-  const all = pictures(), moves = all.length >= 4;
+  const all = pictures(), moves = all.length >= MOVES;
   for (let lane = 0; lane < 2; lane++) {
     const mine = moves ? all.filter((_, i) => i % 2 === lane) : [];
     while (moves && mine.length < 3) mine.push(...mine);
     const shots = moves ? [...mine, ...mine].map((s) => frame(s)) : fill(6, 0).filter((_, i) => i % 2 === lane);
     const l = el("div", { className: `lane${moves ? " moves" : ""}` }, ...shots);
-    if (moves) l.style.setProperty("--time", `${mine.length * 22}s`); else if (lane) l.style.marginTop = "-120px";
+    if (moves) l.style.setProperty("--time", `${mine.length * 14}s`); else if (lane) l.style.marginTop = "-120px";
     w.append(l);
   }
 }
 
 // ---- the screens ----
 const head = (title, ...line) => el("div", { className: "head" }, Object.assign(el("h1", { textContent: title }), { tabIndex: -1 }), line.length ? el("p", { className: "soft" }, ...line) : null);
-const show = (title, ...parts) => { clearInterval(clock); $("#panel").replaceChildren(...parts.filter(Boolean)); document.title = card?.name ? `${title}, ${card.name}` : title; };
-const button = (words, kind, act) => Object.assign(el("button", { type: "button", className: kind, textContent: words }), { onclick: act });
+const show = (title, ...parts) => { clearInterval(clock); if (closeHome) { closeHome(); closeHome = null; } $("#app").hidden = true; $("#page").hidden = false; $(".side").prepend(themeButton); $("#panel").replaceChildren(...parts.filter(Boolean)); if (!$("#wall").children.length) wall(); document.title = card?.name ? `${title}, ${card.name}` : title; };
 const focusHead = () => $("#panel h1")?.focus({ preventScroll: true });
 
 function askEmail({ expired = false, problem = "" } = {}) {
@@ -135,22 +143,20 @@ function confirmPerson() {
   show("Sign in", head(card?.name || "Welcome", "Your link works. Tap to go in."), row(), el("div", { className: "acts" }, bad, go));
 }
 
-// Signed in. Home is the next page to build; until then this proves who came in and what the database lets them see.
+// Signed in: find which client this is, then hand over to Home.
 async function inside() {
-  const { data, error } = await db.from("clients").select("slug,name,accent,pictures").order("name");
-  const out = button("Sign out", "plain", async () => { out.disabled = true; await db.auth.signOut({ scope: "local" }); askEmail(); focusHead(); });
+  const signOut = async () => { await db.auth.signOut({ scope: "local" }); tidy(); askEmail(); focusHead(); };
+  const { data, error } = await db.from("clients").select("id,slug,name,accent").order("name");
   if (error) {
     console.error("reading the client:", error.code, error.message);
-    show("Something went wrong", head("You are signed in", "But your page didn't load. Check your internet and try again."), row(), el("div", { className: "acts" }, button("Try again", "main", inside), out));
+    show("Something went wrong", head("You are signed in", "But your page didn't load. Check your internet and try again."), row(), el("div", { className: "acts" }, button("Try again", "main", inside), button("Sign out", "plain", signOut)));
     return focusHead();
   }
   const mine = data.find((c) => c.slug === slug) || data[0];
-  if (!mine) show("Not set up yet", head("Not set up yet", "You are signed in, but Taiyi hasn't set up your page yet. Message Taiyi to finish it."), row(), el("div", { className: "acts" }, out));
-  else {
-    card = mine; store.set("floy-client", mine.slug); paint(); wall();
-    show("You are in", head("You are in", `Signed in for ${mine.name}. Your videos will show here soon.`), row(), el("div", { className: "acts" }, out));
-  }
-  focusHead();
+  if (!mine) { show("Not set up yet", head("Not set up yet", "You are signed in, but Taiyi hasn't set up your page yet. Message Taiyi to finish it."), row(), el("div", { className: "acts" }, button("Sign out", "plain", signOut))); return focusHead(); }
+  card = { ...card, ...mine }; store.set("floy-client", mine.slug); paint();
+  $("#page").hidden = true; $("#app").hidden = false; $("#panel").replaceChildren(); $("#wall").replaceChildren();
+  closeHome = startHome({ db, client: mine, themeButton, signOut });
 }
 
 // ---- start ----
@@ -163,13 +169,13 @@ async function start() {
     db.auth.getSession(),
   ]);
   if (error) console.error("client card:", error.code, error.message);
-  card = found || null; paint(); wall();
+  card = found || null; paint();
   if (card) store.set("floy-client", slug);
   // a new link wins over an old session, so opening one always does what the email said
   if (token) return confirmPerson();
   if (linkFailed) { tidy(); return askEmail({ expired: true }); }
-  if (here.hash) tidy();
-  if (who?.session) return inside();
+  if (here.hash && !here.hash.startsWith("#/")) tidy();
+  if (who?.session) { $("#page").hidden = true; return inside(); }
   askEmail();
 }
 start().catch((e) => { console.error(e); show("Something went wrong", head("This page didn't load", "Check your internet, then try again."), el("div", { className: "acts" }, button("Try again", "main", () => location.reload()))); });
