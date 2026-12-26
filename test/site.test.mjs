@@ -1,7 +1,7 @@
 // The sign-in, walked in a real browser against the stand-in.
 import { test, before, after } from "node:test"; import assert from "node:assert/strict"; import fs from "node:fs"; import puppeteer from "puppeteer-core"; import { serve } from "./serve.mjs"; import { read } from "../site/film.js";
 const EDGE = ["C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe", "C:/Program Files/Microsoft/Edge/Application/msedge.exe"].find(fs.existsSync);
-let s, browser; before(async () => { s = await serve(); browser = await puppeteer.launch({ executablePath: EDGE, headless: true }); }); after(async () => { await browser?.close(); s.close(); });
+let s, browser; before(async () => { s = await serve(); browser = await puppeteer.launch({ executablePath: EDGE, headless: true, args: ["--use-fake-device-for-media-stream", "--use-fake-ui-for-media-stream", "--autoplay-policy=no-user-gesture-required"] }); }); after(async () => { await browser?.close(); s.close(); });
 const fresh = async (path, size = [390, 844]) => { s.state.fail = ""; s.state.topics = null; const ctx = await browser.createBrowserContext(), p = await ctx.newPage(); p.errors = []; p.on("pageerror", (e) => p.errors.push(e.message)); p.on("console", (m) => /Content Security/.test(m.text()) && p.errors.push(m.text())); await p.setViewport({ width: size[0], height: size[1] }); await p.goto(s.base + path); await p.waitForSelector("h1"); return p; };
 const h1 = (p) => p.$eval("h1", (e) => e.textContent), says = (p, t) => p.waitForFunction((t) => document.querySelector("#panel").innerText.includes(t), { timeout: 4000 }, t);
 const home = (p, t) => p.waitForFunction((t) => !document.querySelector("#app").hidden && document.querySelector("#main")?.innerText.includes(t), { timeout: 4000 }, t);
@@ -23,7 +23,7 @@ test("Home: what is left, one next step, and every row opens its own page", asyn
   const p = await into(); const text = await p.$eval("#main", (e) => e.innerText);
   assert.match(text, /5 things left/); assert.match(text, /Taiyi is working on one more video/); assert.doesNotMatch(text, /My whole setup/);
   assert.equal(await p.$eval(".go", (e) => e.getAttribute("href")), "#/check/t1"); assert.deepEqual(p.errors, []);
-  await p.click('a[href="#/voice/t4"]'); await home(p, "The tool I stopped using"); await p.click(".backlink"); await home(p, "Film by");
+  await p.click('a[href="#/voice/t4"]'); await home(p, "The tool I stopped using"); await p.click(".back"); await home(p, "Film by");
   await p.reload(); await home(p, "Film by");
 });
 test("Home: a page that fails to load says so, and Try again works", async () => { const p = await into(); s.state.fail = "norows"; await p.reload(); await home(p, "didn't load"); s.state.fail = ""; await tap(p, "Try again"); await home(p, "Film by"); });
@@ -45,4 +45,48 @@ test("Script: words, how to film, and the camera; a code instead on a computer",
 test("Script: not ready, and failing to load, both say so", async () => {
   s.state.script = null; const p = await into(); await p.click('a[href="#/film/t5"]'); await home(p, "still getting this script ready"); await p.click(".backlink"); await home(p, "Film by");
   s.state.fail = "noscript"; await p.click('a[href="#/film/t5"]'); await home(p, "The script didn't load"); s.state.fail = ""; s.state.script = S; await tap(p, "Try again"); await home(p, "Lift your kopi");
+});
+
+// ---- voice notes, with Edge's pretend microphone ----
+const wait = (ms) => new Promise((r) => setTimeout(r, ms)), ups = () => s.calls.filter((c) => c.size), hand = () => s.calls.filter((c) => c.path.endsWith("/send_recording"));
+const toVoice = async (size, id = "t3") => { const p = await into(size); s.calls.length = 0; await p.click(`a[href="#/voice/${id}"]`); await home(p, "Start recording"); return p; };
+const record = async (p, ms = 1600) => { await tap(p, "Start recording"); await home(p, "Done"); await wait(ms); await tap(p, "Done"); await home(p, "Listen back"); };
+test("Voice: record, pause, listen back, send, then straight on to the next one", async () => {
+  const p = await toVoice(); const text = await p.$eval("#main", (e) => e.innerText); assert.match(text, /Say what is wrong/); assert.match(text, /HDB owners moving/); assert.match(text, /Voice note 3 of 6/);
+  await tap(p, "Start recording"); await home(p, "Done"); await wait(1300); await tap(p, "Pause"); await home(p, "Paused"); const t = () => p.$eval(".time", (e) => e.textContent), was = await t(); await wait(1200); assert.equal(await t(), was); assert.match(was, /^0:01/);
+  assert.ok(await p.$$eval(".bars i", (b) => b.some((x) => parseFloat(x.style.height) > 5)), "the bars move");
+  await tap(p, "Continue"); await wait(1200); await tap(p, "Done"); await home(p, "Listen back"); await p.click(".play"); await p.waitForFunction(() => document.querySelector(".play").ariaLabel === "Pause"); await wait(500); assert.deepEqual(p.errors, []);
+  await tap(p, "Send to Taiyi"); await home(p, "Sent to Taiyi"); assert.equal(ups().length, 1); assert.ok(ups()[0].size > 1000); assert.match(ups()[0].type, /^audio\//); assert.match(ups()[0].path, /voice\/demo\/t3\/[\w-]+\.(m4a|webm)$/); assert.match(ups()[0].auth, /^Bearer /);
+  assert.equal(hand()[0].sent.for_topic, "t3"); assert.ok(ups()[0].path.endsWith(hand()[0].sent.file)); assert.ok(hand()[0].sent.secs >= 2);
+  await home(p, "One voice note left"); await p.click('a[href="#/voice/t4"]'); await home(p, "Start recording"); assert.equal(await h1(p), "The tool I stopped using"); await p.click(".back"); await home(p, "4 things left"); assert.deepEqual(p.errors, []);
+});
+test("Voice: a failed send keeps the recording, through a reload too, and the retry sends the same file", async () => {
+  for (const f of ["noupload", "norecord"]) { const p = await toVoice(); await record(p); s.state.fail = f; await tap(p, "Send to Taiyi"); await home(p, "It didn't send"); s.state.fail = ""; await p.reload(); await home(p, "Listen back"); await tap(p, "Send to Taiyi"); await home(p, "Sent to Taiyi"); assert.equal(new Set(ups().map((c) => c.path)).size, 1); await p.close(); }
+});
+test("Voice: leaving part-way keeps it; recording again asks first; signing out clears it", async () => {
+  const p = await toVoice(); await tap(p, "Start recording"); await home(p, "Done"); await wait(1600); await p.click(".back"); await home(p, "Film by"); await wait(300); await p.click('a[href="#/voice/t3"]'); await home(p, "Listen back");
+  await tap(p, "Record again"); await home(p, "will be gone"); await tap(p, "Keep it"); assert.match(await p.$eval("#main", (e) => e.innerText), /Listen back/); await p.click(".back"); await home(p, "not sent yet"); await tap(p, "Sign out"); await home(p, "isn't sent yet"); await tap(p, "Sign out and delete it"); await p.waitForSelector("#email");
+  s.state.used.clear(); await p.goto(s.base + "/?c=demo&token_hash=good"); await says(p, "Your link works"); await tap(p, "Sign in"); await home(p, "Film by"); await p.click('a[href="#/voice/t3"]'); await home(p, "Start recording");
+});
+test("Voice: an uploaded file and photos go too; the wrong kind is refused", async () => {
+  const p = await toVoice(); fs.mkdirSync("test/tmp", { recursive: true }); fs.writeFileSync("test/tmp/New Recording 12.m4a", Buffer.alloc(5000, 1)); fs.writeFileSync("test/tmp/a.png", Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==", "base64")); fs.writeFileSync("test/tmp/x.pdf", "x");
+  const choose = async (words, f) => { const [c] = await Promise.all([p.waitForFileChooser(), tap(p, words)]); await c.accept([f]); };
+  await choose("Upload a recording", "test/tmp/x.pdf"); await home(p, "isn't a sound recording"); await choose("Upload a recording", "test/tmp/New Recording 12.m4a"); await home(p, "New Recording 12"); await choose("Add photos", "test/tmp/a.png"); await home(p, "Remove"); await tap(p, "Send to Taiyi"); await home(p, "Sent to Taiyi");
+  assert.deepEqual(ups().map((c) => c.type), ["audio/mp4", "image/png"]); assert.equal(hand()[0].sent.pics.length, 1); fs.rmSync("test/tmp", { recursive: true }); assert.deepEqual(p.errors, []);
+});
+test("Voice: a blocked microphone says what to do", async () => { const p = await toVoice(); await p.evaluate(() => { navigator.mediaDevices.getUserMedia = async () => { throw new DOMException("no", "NotAllowedError"); }; }); await tap(p, "Start recording"); await home(p, "Your microphone is blocked"); });
+test("Voice fits every screen, with the buttons in reach", async () => {
+  for (const size of [[320, 568], [390, 844], [900, 700], [1280, 800]]) { const p = await toVoice(size); const ok = async (n) => { assert.ok(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `${size} ${n} spills`); assert.ok(await p.$eval("#main .main", (e) => { const b = e.getBoundingClientRect(); return b.top >= 0 && b.bottom <= innerHeight; }), `${size} ${n} button hidden`); }; await ok("before"); await tap(p, "Start recording"); await home(p, "Done"); await ok("recording"); await wait(1300); await tap(p, "Done"); await home(p, "Listen back"); if (size[0] < 900) await ok("listen"); await p.close(); }
+});
+test("Home says Record by when that is the date", async () => { s.state.recordBy = true; const p = await into(); await home(p, "Record by"); s.state.recordBy = false; });
+
+test("Voice: a microphone that dies part-way keeps what was said", async () => { const p = await toVoice(); await p.evaluate(() => { const R = MediaRecorder; window.MediaRecorder = class extends R { constructor(...a) { super(...a); window.rec = this; } }; window.MediaRecorder.isTypeSupported = R.isTypeSupported.bind(R); }); await tap(p, "Start recording"); await home(p, "Done"); await wait(1700); await p.evaluate(() => window.rec.stop()); await home(p, "Listen back"); assert.match(await p.$eval(".ends", (e) => e.innerText), /0:01/); });
+test("Voice: a recorder that won't start says so and can be tried again", async () => { const p = await toVoice(); await p.evaluate(() => { MediaRecorder.prototype.start = () => { throw new DOMException("no", "NotSupportedError"); }; }); await tap(p, "Start recording"); await home(p, "didn't start"); assert.equal(await p.$eval("#main .main", (b) => b.disabled), false); });
+test("Voice: something added later can still be sent after leaving; a closed video says so", async () => {
+  const p = await toVoice(); await record(p); await tap(p, "Send to Taiyi"); await home(p, "Sent to Taiyi"); await tap(p, "Add something you forgot"); await record(p); s.state.fail = "closed"; await tap(p, "Send to Taiyi"); await home(p, "already started on this video"); s.state.fail = "";
+  await p.click(".back"); await home(p, "Recorded, not sent yet"); await p.click('a[href="#/voice/t3"]'); await home(p, "Listen back"); await tap(p, "Send to Taiyi"); await home(p, "Sent to Taiyi");
+});
+test("Voice: pressing Back while it opens stays on Home; an unsaved recording says to keep the page open", async () => {
+  const p = await into(); await p.evaluate(() => { location.hash = "#/voice/t3"; setTimeout(() => { location.hash = "#/"; }, 0); }); await wait(500); assert.match(await p.$eval("#main", (e) => e.innerText), /Film by/); await p.close();
+  const q = await toVoice(); await q.evaluate(() => { IDBObjectStore.prototype.put = () => { throw new Error("full"); }; }); await record(q); s.state.fail = "noupload"; await tap(q, "Send to Taiyi"); await home(q, "Keep this page open, or"); s.state.fail = "";
 });

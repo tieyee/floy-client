@@ -13,3 +13,5 @@ test("the date belongs to recording and filming, not checking", () => {
 });
 test("the nearest date wins, and a missed one says so plainly", () => { assert.deepEqual(say(t("film"), t("voice", "v", "old")).slice(0, 2), ["Film by 24 December", "2 things left. The date was yesterday."]); assert.equal(plan([t("film")], [{ id: "b", film_by: "2026-12-26" }], now).line, "1 thing left. That is tomorrow."); });
 test("days are counted by the calendar, not by hours", () => { assert.equal(since(new Date(2026, 11, 25, 0, 5).toISOString(), now), "Ready since today"); assert.equal(since(new Date(2026, 11, 24, 23, 59).toISOString(), now), "Ready since yesterday"); assert.equal(since(new Date(2026, 11, 20).toISOString(), now), "Ready since 20 December"); });
+
+test("undated work is named for what it is", () => { const x = (stage, o) => ({ id: stage, batch_id: "none", stage, position: 1, ...o }); assert.equal(plan([x("film")], []).title, "One video to film"); assert.equal(plan([x("voice")], []).title, "One voice note to record"); assert.equal(plan([x("writing", { unsent: true })], []).voice.length, 1); });

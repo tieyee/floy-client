@@ -43,3 +43,8 @@ The page's details sit in the client's own folder (`Floy/client-site/idea-<no>.j
 2. `node tools/send-script.mjs <page.json> [email]` writes the .sql beside it. The email is only for a new client.
 3. Paste it into the SQL Editor, Run. The first time, run `supabase/setup.sql` again before it.
 When the clips are in, change the video's `stage` to `editing` in Table Editor > topics.
+
+## Voice notes
+1. Run all of `supabase/setup.sql` again in the SQL Editor, before the new site goes online.
+2. In Floy, open Ideas > Voice notes and follow "Connect the client website". The secret key stays in Floy on that computer.
+Recordings sit in the private **voice** bucket. Floy copies each one to the client's `Floy/talk` folder; the online copy stays until you delete it.

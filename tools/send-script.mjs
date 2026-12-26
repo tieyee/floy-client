@@ -32,9 +32,9 @@ ${email ? `  select id into v_user from auth.users where lower(email) = lower(${
   if v_client is null then raise exception 'That client is not on the site yet.'; end if;
   select id into v_batch from public.batches where client_id = v_client and film_by = ${q(p.film_by)} limit 1;
   if v_batch is null then insert into public.batches (client_id, film_by) values (v_client, ${q(p.film_by)}) returning id into v_batch; end if;
-  select id into v_topic from public.topics where client_id = v_client and title = ${q(p.title)} limit 1;
+  select id into v_topic from public.topics where client_id = v_client and (floy_no = ${Number(p.no)} or (floy_no is null and title = ${q(p.title)})) order by floy_no nulls last limit 1;
   if v_topic is null then insert into public.topics (client_id, batch_id, title) values (v_client, v_batch, ${q(p.title)}) returning id into v_topic; end if;
-  update public.topics set batch_id = v_batch, stage = 'film', script = ${q(script)}::jsonb where id = v_topic;
+  update public.topics set batch_id = v_batch, floy_no = ${Number(p.no)}, title = ${q(p.title)}, stage = 'film', script = ${q(script)}::jsonb where id = v_topic;
 end $$;
 `;
 const out = file.replace(/\.json$/i, ".sql");

@@ -96,3 +96,81 @@ create or replace function public.client_card(wanted text) returns json
       order by o.name limit 12)) from public.clients c where c.slug = wanted $$;
 revoke all on function public.client_card(text) from public;
 grant execute on function public.client_card(text) to anon, authenticated;
+
+-- ---- Voice notes ----
+-- A batch gets "record by" when topics are sent and "film by" when scripts are.
+alter table public.batches add column if not exists record_by date;
+alter table public.batches alter column film_by drop not null;
+-- What Taiyi asks: { questions: [{ q, guess }] }. floy_no is the video's number in Floy, so sending twice updates the same one.
+alter table public.topics add column if not exists ask jsonb check (ask is null or jsonb_typeof(ask) = 'object');
+alter table public.topics add column if not exists floy_no int;
+create unique index if not exists topics_floy_no on public.topics (client_id, floy_no);
+
+create table if not exists public.recordings (
+  id           uuid primary key default gen_random_uuid(),
+  client_id    uuid not null references public.clients (id) on delete cascade,
+  topic_id     uuid not null references public.topics (id) on delete cascade,
+  path         text not null unique,             -- in the "voice" bucket: client-name/topic/file
+  photos       text[] not null default '{}',
+  seconds      int not null default 0,
+  created_at   timestamptz not null default now(),
+  collected_at timestamptz                       -- when Floy had it safely on Taiyi's computer
+);
+alter table public.recordings enable row level security;
+revoke all on public.recordings from anon, authenticated;   -- clients only add one, through send_recording below
+
+-- "voice": a client can put files in for their own open topics. Nobody signed in can read, change or delete them.
+insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types) values ('voice', 'voice', false, 52428800, array['audio/*', 'video/mp4', 'image/*'])
+  on conflict (id) do update set public = excluded.public, file_size_limit = excluded.file_size_limit, allowed_mime_types = excluded.allowed_mime_types;
+drop policy if exists "send your own voice notes" on storage.objects;
+create policy "send your own voice notes" on storage.objects for insert to authenticated
+  with check (bucket_id = 'voice' and exists (
+    select 1 from public.topics t join public.clients c on c.id = t.client_id join public.members m on m.client_id = c.id
+    where m.user_id = (select auth.uid()) and t.stage in ('voice', 'writing')
+      and c.slug = split_part(objects.name, '/', 1) and t.id::text = split_part(objects.name, '/', 2)));
+
+-- The files are up: hand them over, and the topic becomes Taiyi's turn. Safe to call again after a lost answer.
+create or replace function public.send_recording(for_topic uuid, file text, secs int, pics text[] default '{}') returns void
+  language plpgsql security definer set search_path = '' as $$
+declare v_client uuid; v_folder text;
+begin
+  select t.client_id, c.slug || '/' || t.id || '/' into v_client, v_folder
+    from public.topics t join public.clients c on c.id = t.client_id join public.members m on m.client_id = t.client_id
+    where t.id = for_topic and m.user_id = auth.uid() and t.stage in ('voice', 'writing');
+  if v_client is null then raise exception 'That video is not open for a recording'; end if;
+  if coalesce(array_length(pics, 1), 0) > 6 or exists (select 1 from unnest(array[file] || pics) as p(name)
+      where p.name is null or not starts_with(p.name, v_folder) or not exists (select 1 from storage.objects o where o.bucket_id = 'voice' and o.name = p.name))
+    then raise exception 'Those files are not there'; end if;
+  insert into public.recordings (client_id, topic_id, path, photos, seconds) values (v_client, for_topic, file, coalesce(pics, '{}'), greatest(0, least(coalesce(secs, 0), 86400)))
+    on conflict (path) do update set photos = excluded.photos, collected_at = null where public.recordings.photos is distinct from excluded.photos;   -- photos added before trying again
+  update public.topics set stage = 'writing' where id = for_topic and stage = 'voice';
+end $$;
+revoke all on function public.send_recording(uuid, text, int, text[]) from public, anon;
+grant execute on function public.send_recording(uuid, text, int, text[]) to authenticated;
+
+-- Floy's one Send: the whole batch goes on the page together, or nothing does. videos: [{ no, title, ask }]
+-- A topic already recorded keeps what it has; the answer says which stage each one is in.
+create or replace function public.send_topics(for_slug text, by_date date, videos jsonb) returns table (no int, topic uuid, now_at text)
+  language plpgsql set search_path = '' as $$
+declare v_client uuid; v_batch uuid; v jsonb;
+begin
+  select c.id into v_client from public.clients c where c.slug = for_slug;
+  if v_client is null then raise exception 'That client is not on the site yet'; end if;
+  select b.id into v_batch from public.batches b where b.client_id = v_client and b.record_by = by_date order by b.created_at desc limit 1;
+  if v_batch is null then insert into public.batches (client_id, record_by) values (v_client, by_date) returning id into v_batch; end if;
+  for v in select * from jsonb_array_elements(videos) loop
+    -- a video sent before they had numbers is the same video
+    update public.topics t set floy_no = (v->>'no')::int where t.client_id = v_client and t.floy_no is null and t.title = v->>'title'
+      and not exists (select 1 from public.topics x where x.client_id = v_client and x.floy_no = (v->>'no')::int);
+    insert into public.topics as t (client_id, batch_id, floy_no, title, ask, stage, position)
+      values (v_client, v_batch, (v->>'no')::int, v->>'title', v->'ask', 'voice', (select coalesce(max(x.position), 0) + 1 from public.topics x where x.client_id = v_client))
+      on conflict (client_id, floy_no) do update set batch_id = excluded.batch_id, title = excluded.title, ask = excluded.ask where t.stage = 'voice';
+  end loop;
+  return query select t.floy_no, t.id, t.stage from public.topics t where t.client_id = v_client and t.floy_no in (select (x->>'no')::int from jsonb_array_elements(videos) x);
+end $$;
+revoke all on function public.send_topics(text, date, jsonb) from public, anon, authenticated;
+grant execute on function public.send_topics(text, date, jsonb) to service_role;   -- the secret key, kept in Floy on Taiyi's computer
+grant select on public.clients to service_role;
+grant select, insert on public.batches to service_role;
+grant select, insert, update, delete on public.topics to service_role;
+grant select, update on public.recordings to service_role;
