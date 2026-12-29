@@ -18,7 +18,7 @@ const { link, connected } = await makeLink(c, dataDir, { no: p.no, title: p.titl
 if (!connected) stop("Google Drive isn't connected in Floy yet, so the clips could not come back. Connect it, then run this again.");
 const picture = p.picture ? `data:image/jpeg;base64,${(await fs.readFile(join(dirname(file), p.picture))).toString("base64")}` : "";
 const q = (x) => `'${String(x).replace(/'/g, "''")}'`;
-const script = JSON.stringify({ lines: p.lines, length: p.length, how: p.how, height: p.height, note: p.note, picture, link });
+const script = JSON.stringify({ lines: p.lines, length: p.length, how: p.how, height: p.height, note: p.note, picture, link, caption: s.caption });
 const sql = `-- ${p.title}. Private: this holds the client's filming link, so don't share or commit it.
 do $$
 declare v_client uuid; v_batch uuid; v_user uuid; v_topic uuid;

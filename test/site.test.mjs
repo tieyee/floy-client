@@ -42,6 +42,26 @@ test("Script: words, how to film, and the camera; a code instead on a computer",
     await p.click(".back"); await home(p, "Film by"); assert.equal(await p.$eval("#app", (e) => e.classList.contains("filming")), false); await p.close();
   }
 });
+test("Script: the drawings of what to film, a line under each, on the phone and the computer", async () => {
+  const src = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
+  assert.deepEqual(read({ ...S, pictures: [{ src: "https://x.example/a.png", does: "no" }, { src, does: "Stands" }] }).pictures, [{ src, does: "Stands" }]);
+  s.state.script = { ...S, picture: src, pictures: ["Start: stands by the boxes", "Then: carries one out", "Closes the door"].map((does) => ({ src, does })) };
+  for (const size of [[320, 568], [390, 844], [900, 700], [1280, 800]]) {
+    const p = await into(size); await p.click('a[href="#/film/t5"]'); await home(p, "carries one out"); assert.equal(await p.$$eval(".drawn img", (x) => x.length), 3); assert.equal(await p.$(".how"), null);
+    assert.ok(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth), size + " spills"); assert.deepEqual(p.errors, []); await p.close();
+  }
+  s.state.script = S;
+});
+test("Script: the caption is shown whole and one tap copies it", async () => {
+  s.state.script = { ...S, caption: "Three things to check 👇\nYour loan.\nYour cash." };
+  for (const size of [[320, 568], [1280, 800]]) {
+    const p = await into(size); await p.click('a[href="#/film/t5"]'); await home(p, "Your cash.");
+    await p.evaluate(() => { window.got = null; Object.defineProperty(navigator, "clipboard", { value: { writeText: async (t) => (window.got = t) }, configurable: true }); });
+    await tap(p, "Copy"); await home(p, "Copied"); assert.equal(await p.evaluate(() => window.got), s.state.script.caption);
+    assert.ok(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth), size + " spills"); assert.deepEqual(p.errors, []); await p.close();
+  }
+  s.state.script = S; const p = await into(); await p.click('a[href="#/film/t5"]'); await home(p, "Lift your kopi"); assert.equal(await p.$(".cap"), null); await p.close();
+});
 test("Script: not ready, and failing to load, both say so", async () => {
   s.state.script = null; const p = await into(); await p.click('a[href="#/film/t5"]'); await home(p, "still getting this script ready"); await p.click(".backlink"); await home(p, "Film by");
   s.state.fail = "noscript"; await p.click('a[href="#/film/t5"]'); await home(p, "The script didn't load"); s.state.fail = ""; s.state.script = S; await tap(p, "Try again"); await home(p, "Lift your kopi");
